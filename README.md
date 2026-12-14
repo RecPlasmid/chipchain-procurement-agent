@@ -87,6 +87,23 @@ Web 启动器使用后端 8090、前端 3000。独立的命令行交互入口为
 `python src/test/agent_test.py`。MCP 工具的真实业务集成测试统一保留在
 `tests/test_all_tools.py`，需要手动运行。已移除引用不存在 graph 对象的旧 LangGraph CLI 配置。
 
+### 单机跑通（无 Java ERP / 无 OpenSandbox）
+
+仓库不包含 Java ERP 实现、OpenSandbox 集群和可视化 MCP。若只需在开发机上验证全链路，
+可用 `ops/local-dev/` 提供的本地替身（ERP 契约服务、图表占位 MCP、本地文件系统沙箱、
+独立 MySQL 3307）跑通“比价 → 人工审批 → 建单 → 决策证据”：
+
+```powershell
+.\.venv\Scripts\python.exe ops\local-dev\bootstrap_env.py --api-key sk-xxxx
+.\ops\local-dev\init_local_mysql.ps1 -MysqlHome "D:\Path\mysql-8.0.34-winx64"
+.\ops\local-dev\start_local_dev.ps1
+.\.venv\Scripts\python.exe ops\local-dev\verify_local_e2e.py --username dev_demo_01
+```
+
+操作说明见 [本地联调环境](ops/local-dev/README.md)，实测记录与改进建议见
+[本地跑通记录与建设建议](docs/local-run-report.md)。
+本地沙箱只在 `SANDBOX_BACKEND=local` 且 `APP_ENV=production` 不成立时生效。
+
 控制台默认输出启动摘要、沙箱生命周期和异常；在 `.env` 中设置 `LOG_LEVEL=DEBUG`
 可查看 MCP 加载、沙箱命令执行和文件同步细节。第三方库默认仅输出警告和错误。
 Web 和 CLI 使用同一份日志配置；`APP_ENV=production` 时同时追加写入 `erp_agent.log`。

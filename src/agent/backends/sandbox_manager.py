@@ -238,6 +238,11 @@ async def _discard(sandbox_id):
 
 
 async def _delete_sandbox(sandbox_id):
+    if str(sandbox_id).startswith("local-"):
+        # 本地文件系统沙箱：直接删除目录，不经过 OpenSandbox 服务。
+        from agent.backends.local_sandbox import destroy_local_sandbox
+        destroy_local_sandbox(sandbox_id)
+        return
     from opensandbox import SandboxManager
     invalidate_health(sandbox_id)
     manager = await SandboxManager.create(connection_config=SANDBOX_CONFIG)

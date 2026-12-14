@@ -12,6 +12,7 @@ OpenSandbox 沙箱的初始化与文件播种模块。
 import asyncio
 from datetime import timedelta
 import logging
+import os
 from pathlib import Path
 from shlex import quote
 from textwrap import dedent
@@ -20,6 +21,7 @@ from typing import List, Tuple
 from opensandbox import Sandbox
 
 from agent.backends.custom_opensandbox import OpenSandboxBackend
+from agent.backends.local_sandbox import LocalSandboxBackend, create_local_sandbox
 from agent.backends.sandbox_healthcheck import check_sandbox
 from agent.config import (
     LOCAL_SKILLS_DIR, SANDBOX_SKILLS_ROOT,
@@ -27,6 +29,16 @@ from agent.config import (
 
 
 logger = logging.getLogger(__name__)
+
+
+def local_sandbox_enabled() -> bool:
+    """本地文件系统沙箱只在显式开启且非生产环境时生效。"""
+    if os.getenv("SANDBOX_BACKEND", "opensandbox").strip().lower() != "local":
+        return False
+    if os.getenv("APP_ENV", "development").strip().lower() == "production":
+        logger.error("SANDBOX_BACKEND=local 在生产环境被忽略，继续使用 OpenSandbox")
+        return False
+    return True
 
 _PYTHON_VERSION = "3.11"
 
@@ -43,6 +55,22 @@ async def setup_sandbox(config, sandbox_id=None, image=None) -> OpenSandboxBacke
     Returns:
         OpenSandboxBackend 实例。
     """
+    if local_sandbox_enabled():
+        # 本地模式：真实目录树 + 本机 shell，跳过容器镜像、venv 与网络依赖。
+        backend = create_local_sandbox(
+            sandbox_id if sandbox_id and sandbox_id.startswith("local-") else None
+        )
+        try:
+            if not await check_sandbox(backend):
+                raise RuntimeError("本地沙箱健康检查失败，请检查 SANDBOX_LOCAL_ROOT 权限。")
+            await _ensure_dirs(backend)
+            await _seed_files(backend)
+        except (Exception, asyncio.CancelledError):
+            logger.warning("本地沙箱初始化失败：%s", backend.id, exc_info=True)
+            raise
+        logger.debug("本地沙箱环境就绪：%s（%s）", backend.id, backend.root)
+        return backend
+
     if sandbox_id:
         logger.debug("连接已有沙箱：%s", sandbox_id)
         # The manager owns fallback order. Creating here would bypass its ready
@@ -50,7 +78,6 @@ async def setup_sandbox(config, sandbox_id=None, image=None) -> OpenSandboxBacke
         sandbox = await asyncio.wait_for(
             Sandbox.connect(sandbox_id, connection_config=config), timeout=15,
         )
-
     if not sandbox_id:
         if not image:
             image = "sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.0.2"

@@ -24,3 +24,5 @@ src/download/
 downloads/
 artifacts/
 runtime-logs/
+# 本地联调运行时（MySQL 数据目录、沙箱目录、日志、截图、PID）
+.local/
